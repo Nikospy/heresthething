@@ -1,101 +1,105 @@
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LIMITY, WERSJA_PROTOKOLU, type Odpowiedz } from '../wspolne/protokol';
-import { BladHosta } from './bledy';
-import { zapiszWpis } from './dziennik';
-import { obsluzZadanie, odpowiedzBledu, type Kontekst } from './dyspozytor';
-import { wczytajKonfiguracje } from './konfiguracja';
-import { czytajRamki, zakodujRamke } from './ramki';
-import { ZMIENNA_ADRESU_TESTOWEGO } from '../wspolne/udostepnianie';
-import { KanalUdostepniania } from './udostepnianie';
-
-declare const KLIENT_IPADA: string;
+import { LIMITS, PROTOCOL_VERSION, type HostResponse } from '../shared/protocol';
+import { HostError } from './errors';
+import { writeLogEntry } from './journal';
+import { errorResponse, handleRequest, type HostContext } from './dispatcher';
+import { loadConfig } from './config';
+import { encodeFrame, readFrames } from './framing';
 
 /**
- * Punkt wejścia native messaging hosta. Chrome uruchamia launcher z
- * `install.sh`, który robi `exec <node> <katalog>/host.mjs <origin>`.
+ * Native messaging host entry point. Chrome executes the launcher written by
+ * the installer, which runs `exec <node> <dir>/host.mjs <origin>`.
  *
- * Konfiguracja, mapowania i dziennik leżą w katalogu, w którym leży ten plik
- * (H2): globalnie `~/.config/herestt/`, w E2E `<profil>/herestt/`.
+ * Config, mappings, and logs live alongside this file (`~/.config/herestt/`
+ * globally, or `<profile>/herestt/` in E2E runs).
  */
 
-const katalog = dirname(fileURLToPath(import.meta.url));
+const hostDir = dirname(fileURLToPath(import.meta.url));
 
-function wyslij(odpowiedz: Odpowiedz): void {
-  let ramka: Buffer;
+function send(response: HostResponse): void {
+  let frame: Buffer;
   try {
-    ramka = zakodujRamke(odpowiedz, LIMITY.odpowiedzBajty);
+    frame = encodeFrame(response, LIMITS.responseBytes);
   } catch {
-    ramka = zakodujRamke(
-      { ok: false, kod: 'za_duzy', blad: 'odpowiedź przekroczyła limit', wersja: WERSJA_PROTOKOLU, idZadania: odpowiedz.idZadania },
-      LIMITY.odpowiedzBajty,
+    frame = encodeFrame(
+      { ok: false, kod: 'za_duzy', blad: 'response exceeded byte limit', wersja: PROTOCOL_VERSION, idZadania: response.idZadania },
+      LIMITS.responseBytes,
     );
   }
-  process.stdout.write(ramka);
+  process.stdout.write(frame);
 }
 
-async function przygotujKontekst(): Promise<Kontekst> {
-  const konfiguracja = await wczytajKonfiguracje(katalog);
-  // Chrome podaje origin wywołującego jako pierwszy argument. allowed_origins
-  // już to filtruje; sprawdzamy drugi raz na wypadek ręcznie zmienionego manifestu.
-  const nadawca = process.argv[2];
-  if (nadawca !== `chrome-extension://${konfiguracja.idWtyczki}/`) {
-    throw new BladHosta('konfiguracja', 'nieznany nadawca — host przyjmuje tylko wtyczkę Tryb uwag');
+async function initContext(): Promise<HostContext> {
+  const config = await loadConfig(hostDir);
+  // Chrome passes the caller origin as argv[2]. allowed_origins already filters it,
+  // but we double-check here in case the manifest was edited manually.
+  const caller = process.argv[2];
+  if (caller !== `chrome-extension://${config.idWtyczki}/`) {
+    throw new HostError('konfiguracja', "unknown caller — host only accepts the Here's the Thing extension");
   }
-  return { katalog, konfiguracja };
+  return { dir: hostDir, config };
+}
+
+/**
+ * Extension 0.1.0 still had a local Wi-Fi sharing channel (`udostepnianie`).
+ * Since 0.2.0 the local HTTP server is gone (tablet connects via browser WebRTC),
+ * so requests with an `idZadania` receive a `niedozwolone` error in the legacy envelope.
+ */
+function rejectLegacyShare(request: Record<string, unknown>): Record<string, unknown> | null {
+  const requestId = request.idZadania;
+  if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(requestId)) return null;
+  return {
+    kanal: 'udostepnianie',
+    wersja: 1,
+    typ: 'blad',
+    idZadania: requestId,
+    kod: 'niedozwolone',
+    blad: 'This operation is no longer available over local Wi-Fi.',
+  };
 }
 
 async function main(): Promise<void> {
-  let kontekst: Kontekst | BladHosta;
+  let ctx: HostContext | HostError;
   try {
-    kontekst = await przygotujKontekst();
+    ctx = await initContext();
   } catch (e) {
-    kontekst = e instanceof BladHosta ? e : new BladHosta('konfiguracja', 'nie da się wczytać konfiguracji');
+    ctx = e instanceof HostError ? e : new HostError('konfiguracja', 'failed to load config');
   }
 
-  const kanal = new KanalUdostepniania(
-    wiadomosc => { process.stdout.write(zakodujRamke(wiadomosc, LIMITY.odpowiedzBajty)); },
-    () => KLIENT_IPADA,
-    (typ, ok) => { void zapiszWpis(katalog, { typ, ok, idZadania: '', ms: 0 }); },
-    process.env[ZMIENNA_ADRESU_TESTOWEGO],
-  );
-  const zakoncz = (): void => {
-    void kanal.zatrzymaj('Udostępnianie zostało przerwane.', true).finally(() => process.exit(0));
-  };
-  process.once('SIGTERM', zakoncz);
-  process.once('SIGINT', zakoncz);
   try {
-    for await (const zadanie of czytajRamki(process.stdin, LIMITY.wiadomoscBajty)) {
-      if (typeof zadanie === 'object' && zadanie !== null && 'kanal' in zadanie && zadanie.kanal === 'udostepnianie') {
-        if (kontekst instanceof BladHosta) wyslij(odpowiedzBledu(zadanie, kontekst));
-        else await kanal.przyjmij(zadanie);
+    for await (const request of readFrames(process.stdin, LIMITS.messageBytes)) {
+      if (typeof request === 'object' && request !== null && 'kanal' in request && request.kanal === 'udostepnianie') {
+        const rejection = rejectLegacyShare(request as Record<string, unknown>);
+        if (rejection !== null) {
+          process.stdout.write(encodeFrame(rejection, LIMITS.responseBytes));
+          await writeLogEntry(hostDir, { typ: 'udostepnianie', idZadania: '', ok: false, kod: 'niedozwolone', ms: 0 });
+        }
         continue;
       }
       const start = performance.now();
-      const odpowiedz = kontekst instanceof BladHosta ? odpowiedzBledu(zadanie, kontekst) : await obsluzZadanie(kontekst, zadanie);
-      wyslij(odpowiedz);
-      const typ = typeof (zadanie as { typ?: unknown } | null)?.typ === 'string' ? String((zadanie as { typ: string }).typ).slice(0, 20) : '?';
-      // Udany ping to sondowanie ze strony „Połącz z agentem” co kilka sekund: bez wartości, a wypychałby z logu resztę.
-      if (typ !== 'ping' || !odpowiedz.ok) await zapiszWpis(katalog, {
-        typ,
-        idZadania: odpowiedz.idZadania,
-        ok: odpowiedz.ok,
-        ...(odpowiedz.ok ? {} : { kod: odpowiedz.kod }),
-        ...('paczka' in odpowiedz ? { paczka: odpowiedz.paczka } : {}),
-        ...('prompt' in odpowiedz ? { prompt: odpowiedz.prompt } : {}),
-        ...('projekt' in odpowiedz && typeof odpowiedz.projekt === 'string' ? { projekt: odpowiedz.projekt } : {}),
-        ms: Math.round(performance.now() - start),
-      });
+      const response = ctx instanceof HostError ? errorResponse(request, ctx) : await handleRequest(ctx, request);
+      send(response);
+      const reqType = typeof (request as { typ?: unknown } | null)?.typ === 'string' ? String((request as { typ: string }).typ).slice(0, 20) : '?';
+      // Successful pings are polled every few seconds from the connect page — skip logging them so useful entries stay in host.log.
+      if (reqType !== 'ping' || !response.ok) {
+        await writeLogEntry(hostDir, {
+          typ: reqType,
+          idZadania: response.idZadania,
+          ok: response.ok,
+          ...(response.ok ? {} : { kod: response.kod }),
+          ...('paczka' in response ? { paczka: response.paczka } : {}),
+          ...('prompt' in response ? { prompt: response.prompt } : {}),
+          ...('projekt' in response && typeof response.projekt === 'string' ? { projekt: response.projekt } : {}),
+          ms: Math.round(performance.now() - start),
+        });
+      }
     }
   } catch (e) {
-    // Zła ramka (za duża, nie-JSON): odpisujemy błędem i kończymy — dalszy strumień jest nieczytelny.
-    const blad = e instanceof BladHosta ? e : new BladHosta('wewnetrzny', 'błąd odczytu wejścia');
-    wyslij(odpowiedzBledu(null, blad));
-    await zapiszWpis(katalog, { typ: '?', idZadania: '', ok: false, kod: blad.kod, ms: 0 });
-  } finally {
-    await kanal.zatrzymaj('Udostępnianie zostało przerwane.', true);
-    process.off('SIGTERM', zakoncz);
-    process.off('SIGINT', zakoncz);
+    // Malformed frame (oversized or invalid JSON): reply with error and exit because the framing stream is desynchronized.
+    const err = e instanceof HostError ? e : new HostError('wewnetrzny', 'input read error');
+    send(errorResponse(null, err));
+    await writeLogEntry(hostDir, { typ: '?', idZadania: '', ok: false, kod: err.code, ms: 0 });
   }
 }
 

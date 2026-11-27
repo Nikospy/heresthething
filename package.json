@@ -1,6 +1,6 @@
 {
   "name": "heresthething",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Connects the Here's the Thing Chrome extension to Claude Code and Codex on macOS: native messaging host, MCP server and installer.",
   "keywords": [
     "mcp",
@@ -21,14 +21,14 @@
   "author": "Mikołaj Pietkiewicz",
   "type": "module",
   "bin": {
-    "heresthething": "dist/host/instalator.mjs"
+    "heresthething": "dist/host/installer.mjs"
   },
   "files": [
     "dist/host/host.mjs",
-    "dist/host/instalator.mjs",
+    "dist/host/installer.mjs",
     "dist/mcp/mcp.mjs",
-    "host/sprawdz-instalacje.mjs",
-    "src/wspolne/id-wtyczki.txt"
+    "host/smoke-check.mjs",
+    "src/shared/extension-id.txt"
   ],
   "engines": {
     "node": ">=22"
@@ -38,7 +38,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "node scripts/build-lokalny.mjs",
+    "build": "node scripts/build-local.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm test && npm run build"
