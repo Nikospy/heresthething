@@ -100,6 +100,7 @@ describe('installer, phase 2: undo', () => {
     mkdirSync(join(h.profile, 'NativeMessagingHosts'), { recursive: true });
     writeFileSync(join(h.profile, 'NativeMessagingHosts/pl.tryb_uwag.host.json'), '{}');
     writeFileSync(join(h.store, 'claude.tryb-uwag'), 'old');
+    writeFileSync(join(h.home, '.claude.json'), JSON.stringify({ mcpServers: { 'tryb-uwag': { command: 'node' } } }));
     const res = runInstaller(['undo', '--profile', h.profile], h.env());
     expect(res.code, res.stdout).toBe(0);
     expect(existsSync(join(h.profile, 'tryb-uwag'))).toBe(false);
@@ -228,7 +229,7 @@ describe('installer, phase 3: re-run', () => {
     const res = runInstaller(['--dry-run', '--yes', '--browsers', 'chrome,arc', '--agents', 'none', '--profile', h.profile], h.env());
     expect(res.code, res.stdout).toBe(0);
     expect(res.stdout).toContain('Poprzedni zapis: przeglądarki chrome; agenci —');
-    expect(res.stdout).toContain(`+ Arc: ${join(h.profile, 'browsers/arc', MANIFEST)}`);
+    expect(res.stdout).toContain('+ Arc');
     expect(res.stdout).not.toContain('- Chrome');
     expect(snapshotHarness(h)).toEqual(before);
   });
@@ -256,12 +257,12 @@ describe('installer, phase 3: re-run', () => {
     const h = prepareHarness();
     install(h, 'chrome,arc', 'claude');
     const preview = runInstaller(['--dry-run', '--yes', '--browsers', 'chrome', '--agents', 'none', '--profile', h.profile], h.env());
-    expect(preview.stdout).toContain(`- Arc: ${join(h.profile, 'browsers/arc', MANIFEST)}`);
+    expect(preview.stdout).toContain('- Arc');
     expect(preview.stdout).toContain('- Claude Code');
     expect(runInstaller(['undo', '--profile', h.profile], h.env()).code).toBe(0);
     const afterUndo = runInstaller(['--dry-run', '--yes', '--browsers', 'chrome', '--profile', h.profile], h.env());
     expect(afterUndo.stdout).not.toContain('Poprzedni zapis');
-    expect(afterUndo.stdout).toContain('claude mcp add');
+    expect(afterUndo.stdout).toContain('Agenci:');
   });
 });
 

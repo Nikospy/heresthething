@@ -1,4 +1,4 @@
-import { readPresence, readStatus } from './status';
+import { readPresence, readStatus, StatusError, writeStatus } from './status';
 import {
   agentMessage,
   commonVersion,
@@ -99,6 +99,21 @@ async function dispatch(ctx: HostContext, req: Record<string, unknown>): Promise
       const bundleId = verifyBundleId(req.idPaczki);
       const project = await projectForStatus(bins, ctx.dir, req.origin);
       return { ok: true, typ: 'status', ...(await readStatus(project, bundleId)) };
+    }
+
+    case 'wyjasnij': {
+      const bundleId = verifyBundleId(req.idPaczki);
+      if (typeof req.numer !== 'number' || (req.historyjka !== undefined && typeof req.historyjka !== 'boolean') || typeof req.komentarz !== 'string') {
+        throw new HostError('zadanie_niepoprawne', 'wyjasnij: numer, komentarz required');
+      }
+      const project = await projectForStatus(bins, ctx.dir, req.origin);
+      try {
+        const result = await writeStatus(project, { bundle: bundleId, number: req.numer, state: 'done', comment: req.komentarz, story: req.historyjka === true }, 'question');
+        return { ok: true, typ: 'wyjasnij', wynik: result.written ? 'zapisano' : 'juz_rozstrzygniete' };
+      } catch (e) {
+        if (e instanceof StatusError) throw new HostError('status_niezapisany', e.message);
+        throw e;
+      }
     }
 
     case 'obecnosc': {

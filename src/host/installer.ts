@@ -57,6 +57,7 @@ type AgentId = AgentDef['id'];
 interface CliOptions {
   dryRun: boolean;
   yes: boolean;
+  verbose: boolean;
   undo: boolean;
   doctor: boolean;
   all: boolean;
@@ -191,6 +192,7 @@ function parseArgs(argv: string[], pl: boolean): CliOptions {
   const options: CliOptions = {
     dryRun: false,
     yes: false,
+    verbose: false,
     undo: false,
     doctor: false,
     all: false,
@@ -229,6 +231,10 @@ function parseArgs(argv: string[], pl: boolean): CliOptions {
     }
     if (arg === '--yes') {
       options.yes = true;
+      continue;
+    }
+    if (arg === '--verbose') {
+      options.verbose = true;
       continue;
     }
     if (arg === '--browsers' || arg.startsWith('--browsers=')) {
@@ -282,7 +288,7 @@ function parseArgs(argv: string[], pl: boolean): CliOptions {
     }
     exitWith(2, pl ? `Nieznana opcja: ${arg}` : `Unknown option: ${arg}`);
   }
-  if (options.doctor && (options.undo || options.all || options.dryRun || options.yes || options.browsers !== undefined || options.agents !== undefined || options.id !== undefined)) {
+  if (options.doctor && (options.undo || options.all || options.dryRun || options.yes || options.verbose || options.browsers !== undefined || options.agents !== undefined || options.id !== undefined)) {
     exitWith(2, pl ? 'Polecenie doctor nie przyjmuje innych opcji niż --profile.' : 'The doctor command takes no options other than --profile.');
   }
   if (options.all && !options.undo) exitWith(2, pl ? 'Flaga --all tylko razem z undo.' : '--all belongs with undo.');
@@ -668,6 +674,31 @@ function legacyConfigDir(home: string, profile: string | undefined): string {
 }
 
 /**
+ * Whether the agent still has an MCP entry `tryb-uwag` (R17). Reads the config file instead of
+ * running the CLI: the preview does not call agent programs before consent.
+ */
+function hasLegacyMcpEntry(agent: AgentDef, home: string): boolean {
+  if (agent.id === 'claude') {
+    const dir = process.env.CLAUDE_CONFIG_DIR ?? '';
+    const file = dir !== '' ? join(dir, '.claude.json') : join(home, '.claude.json');
+    try {
+      const data: unknown = JSON.parse(readFileSync(file, 'utf8'));
+      const servers = typeof data === 'object' && data !== null && 'mcpServers' in data ? data.mcpServers : undefined;
+      return typeof servers === 'object' && servers !== null && 'tryb-uwag' in servers;
+    } catch {
+      return false;
+    }
+  }
+  const dir = process.env.CODEX_HOME ?? '';
+  try {
+    const file = join(dir !== '' ? dir : join(home, '.codex'), 'config.toml');
+    return /^\[mcp_servers\.tryb-uwag\]/m.test(readFileSync(file, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Plans cleanup of traces from the legacy `tryb-uwag` name: MCP entry `tryb-uwag`,
  * `pl.tryb_uwag.host.json` manifests across browsers, and the old config folder after
  * one-time migration of `mapowania.json`. None of these are restored by `undo`.
@@ -676,12 +707,12 @@ function planLegacyCleanup(home: string, profile: string | undefined, cfgDir: st
   const actions: Action[] = [];
   for (const agent of process.env.HERESTT_NO_MCP === '1' ? [] : AGENTS) {
     const bin = findAgentBinary(agent);
-    if (bin === undefined) continue;
+    if (bin === undefined || !hasLegacyMcpEntry(agent, home)) continue;
     const args = mcpArgs(agent.id, 'remove', 'tryb-uwag');
     actions.push({
       description: `${agent.binary} ${args.join(' ')}`,
       run: () => {
-        runCli(bin, args); // Missing legacy entry exits non-zero, which is fine.
+        runCli(bin, args);
         return undefined;
       },
     });
@@ -999,7 +1030,9 @@ function install(ctx: InstallContext): never {
   const version = readPackageVersion(ctx.root);
   process.stdout.write(`${pl ? 'Połączono.' : 'Connected.'}\n`);
   process.stdout.write(`${pl ? 'Cofnięcie' : 'Undo'}: npx heresthething@${version} undo\n`);
-  if (process.env.HERESTT_NO_PROMPT !== '1') process.stdout.write(`\n${promptLine(pl)}\n`);
+  if (process.env.HERESTT_NO_PROMPT !== '1') {
+    process.stdout.write(`\n${pl ? 'Wklej poniższe agentowi w folderze projektu:' : 'Paste the following to the agent in the project folder:'}\n${promptLine(pl)}\n`);
+  }
   process.exit(0);
 }
 
@@ -1366,23 +1399,35 @@ async function main(): Promise<void> {
     }
 
     const cfgDir = configDir(home, options.profile);
-    if (options.profile === undefined) lines.push('', '~/.config/herestt');
-    lines.push(cfgDir);
-    for (const file of PROGRAM_FILES) lines.push(join(cfgDir, file));
-    for (const browser of selectedBrowsers) lines.push(manifestPath(home, options.profile, browser));
+    const programFileCount: number = PROGRAM_FILES.length;
+    const manifestCount = selectedBrowsers.length;
+    const programFilesText = pl ? (programFileCount === 1 ? '1 plik' : `${programFileCount} pliki`) : `${programFileCount} files`;
+    const browserFilesText = pl
+      ? (manifestCount === 1 ? '1 plik' : manifestCount >= 2 && manifestCount <= 4 ? `${manifestCount} pliki` : `${manifestCount} plików`)
+      : `${manifestCount} ${manifestCount === 1 ? 'file' : 'files'}`;
+    lines.push('', pl
+      ? `Pliki programu: ${cfgDir} (${programFilesText}); przeglądarki: ${browserFilesText}`
+      : `Program files: ${cfgDir} (${programFilesText}); browsers: ${browserFilesText}`);
+    if (options.verbose) {
+      for (const file of PROGRAM_FILES) lines.push(join(cfgDir, file));
+      for (const browser of selectedBrowsers) lines.push(manifestPath(home, options.profile, browser));
+    }
     lines.push(`chrome-extension://${id}/`);
-    const mcp = join(cfgDir, 'mcp.mjs');
-    for (const agent of selectedAgents) {
-      if (agent.id === 'claude') lines.push(`claude mcp add --scope user herestt -- ${node.path} ${mcp}`);
-      else lines.push(`codex mcp add herestt -- ${node.path} ${mcp}`);
+    if (selectedAgents.length > 0) lines.push(`${pl ? 'Agenci' : 'Agents'}: ${selectedAgents.map(agent => agent.name).join(', ')}`);
+    if (options.verbose) {
+      const mcp = join(cfgDir, 'mcp.mjs');
+      for (const agent of selectedAgents) {
+        if (agent.id === 'claude') lines.push(`claude mcp add --scope user herestt -- ${node.path} ${mcp}`);
+        else lines.push(`codex mcp add herestt -- ${node.path} ${mcp}`);
+      }
     }
     if (prevChoice !== undefined) {
       const adding = [
-        ...selectedBrowsers.filter(b => !prevChoice.przegladarki.includes(b.id)).map(b => `${b.name}: ${manifestPath(home, options.profile, b)}`),
+        ...selectedBrowsers.filter(b => !prevChoice.przegladarki.includes(b.id)).map(b => options.verbose ? `${b.name}: ${manifestPath(home, options.profile, b)}` : b.name),
         ...selectedAgents.filter(a => !prevChoice.agenci.includes(a.id)).map(a => a.name),
       ];
       const removing = [
-        ...BROWSERS.filter(b => prevChoice.przegladarki.includes(b.id) && !selectedBrowsers.includes(b)).map(b => `${b.name}: ${manifestPath(home, options.profile, b)}`),
+        ...BROWSERS.filter(b => prevChoice.przegladarki.includes(b.id) && !selectedBrowsers.includes(b)).map(b => options.verbose ? `${b.name}: ${manifestPath(home, options.profile, b)}` : b.name),
         ...AGENTS.filter(a => prevChoice.agenci.includes(a.id) && !selectedAgents.includes(a)).map(a => a.name),
       ];
       lines.push(
@@ -1396,8 +1441,8 @@ async function main(): Promise<void> {
     }
     const legacy = planLegacyCleanup(home, options.profile, cfgDir, pl);
     if (legacy.length > 0) {
-      lines.push('', pl ? 'Zdejmiemy ślady starej nazwy tryb-uwag:' : 'We will remove traces of the old tryb-uwag name:');
-      for (const action of legacy) lines.push(action.description);
+      lines.push('', pl ? `Zdejmiemy ślady starej nazwy tryb-uwag (${legacy.length}).` : `We will remove traces of the old tryb-uwag name (${legacy.length}).`);
+      if (options.verbose) for (const action of legacy) lines.push(action.description);
     }
     lines.push('', pl
       ? 'Nie zmieniamy: ustawień przeglądarki, innych wpisów agentów, plików projektów'

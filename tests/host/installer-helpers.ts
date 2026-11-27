@@ -76,6 +76,7 @@ export function createHarness(
       PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
       LANG: 'pl_PL.UTF-8',
       LC_ALL: '',
+      LC_MESSAGES: '',
       HERESTT_APPLICATIONS: apps,
       HERESTT_FIXED_NODES: '',
       STUB_LOG: log,

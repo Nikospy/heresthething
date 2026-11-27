@@ -140,6 +140,11 @@ export type HostRequest = Envelope<
   | { typ: 'prompt'; origin: string; idPaczki: string; agent: AgentIdentity }
   /** Read `status.json` written by the agent inside the bundle directory. */
   | { typ: 'status'; origin: string; idPaczki: string }
+  /**
+   * Owner closes an agent question ("Explained"): the host replaces the `question` entry with `done` and the given comment.
+   * Added later: an older host returns `zadanie_niepoprawne`, and the extension then says the desktop program needs updating.
+   */
+  | { typ: 'wyjasnij'; origin: string; idPaczki: string; numer: number; /** Story annotation number (separate series from notes and drawings). */ historyjka?: boolean; /** Text in the owner's language, up to `STATUS_LIMITS.commentChars`. */ komentarz: string }
   /** Check whether an agent is currently waiting on bundles for this project (`WAIT_MARKER_FILE`). */
   | { typ: 'obecnosc'; origin: string }
   /** Native folder picker dialog (macOS, `osascript`). Older hosts return `zadanie_niepoprawne`, causing the extension to hide the button. */
@@ -169,6 +174,8 @@ export type ErrorCode =
   | 'agent_poza_projektem'
   | 'herdr_niedostepny'
   | 'konfiguracja'
+  /** Host did not write the status: status file corrupt, bundle or number does not exist. Added later: an older host does not know the `wyjasnij` request. */
+  | 'status_niezapisany'
   | 'wewnetrzny';
 
 export type NoteState = 'done' | 'rejected' | 'question';
@@ -252,6 +259,8 @@ export type HostResponse = ResponseEnvelope<
       agent?: { czeka: boolean; odebrane: boolean };
     }
   | { ok: true; typ: 'obecnosc'; czeka: boolean }
+  /** `juz_rozstrzygniete`: the entry was no longer a question (the agent already changed it), file untouched. */
+  | { ok: true; typ: 'wyjasnij'; wynik: 'zapisano' | 'juz_rozstrzygniete' }
   /** `folder: null` = user cancelled the dialog. Path has no trailing `/`. */
   | { ok: true; typ: 'wybierz_folder'; folder: string | null }
   /** `ostrzezenia` when `blocked`: `dialog_wykryty` | `ekran_nierozpoznany` | `stan_nieznany` | `odczyt_ekranu_nieudany`. */

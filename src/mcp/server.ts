@@ -13,6 +13,7 @@ const MAX_WAIT_SECONDS = 300;
 const INSTRUCTIONS =
   'Owner UI notes from the Here\'s the Thing extension. Start with notes_list, then notes_read. ' +
   'After each note call notes_status; report a doubt with state "question". ' +
+  'A question stays on the owner\'s page until you replace it: once the owner answers (in chat or a new note) and you act on it, call notes_status again for that number with done or rejected. ' +
   'notes_list returns bundles (newest first). A bundle may include a board sketch: an old one has plansza.png, a new one has plansza-N.png per drawing (number, comment and position are in uwagi.md). ' +
   'notes_list gives the paths as board.image or board.drawings. After reviewing the sketch, call notes_status with board: true for an old bundle. ' +
   'Board drawings share the note number series: set a drawing\'s status with notes_status and its number, the same way as a note. ' +
@@ -44,7 +45,7 @@ const TOOLS = [
   },
   {
     name: 'notes_status',
-    description: 'Sets the status of a note or a board drawing. Numbers share one series, so set a drawing with its number the same way as a note. The owner sees it on the page. Calling again for that number replaces the entry. state is done, rejected, or question.',
+    description: 'Sets the status of a note or a board drawing. Numbers share one series, so set a drawing with its number the same way as a note. The owner sees it on the page. Calling again for that number replaces the entry; after the owner answers a question, call it again with done or rejected, or the question stays on the owner\'s page. state is done, rejected, or question.',
     inputSchema: {
       type: 'object',
       properties: {

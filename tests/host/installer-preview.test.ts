@@ -185,10 +185,15 @@ describe('installer, phase 1: preview writes nothing', () => {
     expect(res.stdout).not.toContain('Enter = zapisz');
     expect(res.stdout).toContain('Nic nie zostanie zapisane, dopóki nie potwierdzisz');
     expect(res.stdout).toContain('Nie zmieniamy: ustawień przeglądarki, innych wpisów agentów, plików projektów');
-    expect(res.stdout).toContain('~/.config/herestt');
+    expect(res.stdout).not.toContain('Zdejmiemy ślady');
     expect(res.stdout).not.toContain('żeby zostawić domyślne');
     expect(res.stdout).not.toMatch(/\u001b\[/);
     expect(listFiles(home)).toEqual([]);
+    expect(res.stdout).toContain(`Pliki programu: ${join(home, '.config/herestt')} (4 pliki)`);
+    expect(res.stdout).not.toContain(join(home, '.config/herestt/host.mjs'));
+    const details = runCli(['--dry-run', '--verbose'], makeEnv(home));
+    expect(details.code).toBe(0);
+    expect(details.stdout).toContain(join(home, '.config/herestt/host.mjs'));
   });
 
   it('R2 no TTY and no --yes: preview only without consuming invalid input', () => {
@@ -207,6 +212,7 @@ describe('installer, phase 1: preview writes nothing', () => {
     expect(lastLine(res.stdout)).toBe('Preview (--dry-run). Nothing was written.');
     expect(res.stdout).toContain('We do not change: browser settings, other agent entries, project files');
     expect(res.stdout).not.toContain(PREVIEW_FOOTER);
+    expect(res.stdout).not.toContain('We will remove traces');
     expect(listFiles(home)).toEqual([]);
   });
 
@@ -229,10 +235,7 @@ describe('installer, phase 1: preview writes nothing', () => {
     expect(res.stdout.match(/\[Enter = tak, n = nie\]/g)).toEqual(['[Enter = tak, n = nie]']);
     expect(res.stdout).toContain('Nie znaleziono Codexa. Pomijam.');
     expect(res.stdout).toContain('przeglądarka: Arc');
-    const nodeLine = res.stdout.split('\n').find(line => line.startsWith('node: '));
-    expect(nodeLine).toBeDefined();
-    const node = nodeLine?.slice('node: '.length);
-    expect(res.stdout).toContain(`claude mcp add --scope user herestt -- ${node} ${join(home, '.config/herestt/mcp.mjs')}`);
+    expect(res.stdout).toContain('Agenci: Claude Code');
     expect(res.stdout).not.toContain('codex mcp add');
     expect(existsSync(marker)).toBe(false);
     expect(listFiles(home)).toEqual([]);
@@ -276,8 +279,13 @@ describe('installer, phase 1: preview writes nothing', () => {
     expect(res.stdout).not.toContain('przeglądarka: Chrome (niesprawdzone)');
     const chromeManifest = join(home, 'Library/Application Support/Google/Chrome/NativeMessagingHosts/com.herestt.host.json');
     const arcManifest = join(home, 'Library/Application Support/Arc/User Data/NativeMessagingHosts/com.herestt.host.json');
-    expect(res.stdout).toContain(chromeManifest);
+    expect(res.stdout).toContain('przeglądarki: 1 plik');
     expect(res.stdout).not.toContain(arcManifest);
+    expect(existsSync(chromeManifest)).toBe(false);
+    const details = runCli(['--dry-run', '--verbose'], makeEnv(home, { HERESTT_APPLICATIONS: apps }));
+    expect(details.code).toBe(0);
+    expect(details.stdout).toContain(chromeManifest);
+    expect(details.stdout).not.toContain(arcManifest);
     expect(existsSync(chromeManifest)).toBe(false);
   });
 
@@ -345,9 +353,16 @@ describe('installer, phase 1: preview writes nothing', () => {
     );
     expect(preview.code).toBe(0);
     expect(lastLine(preview.stdout)).toBe(PREVIEW_FOOTER);
-    expect(preview.stdout).toContain(join(profile, 'NativeMessagingHosts/com.herestt.host.json'));
-    expect(preview.stdout).toContain(join(profile, 'browsers/arc/NativeMessagingHosts/com.herestt.host.json'));
-    expect(preview.stdout).toContain(join(profile, 'herestt/host.mjs'));
+    expect(preview.stdout).toContain(`Pliki programu: ${join(profile, 'herestt')} (4 pliki)`);
+    expect(preview.stdout).not.toContain(join(profile, 'herestt/host.mjs'));
+    const details = runCli(
+      ['--yes', '--dry-run', '--verbose', '--browsers', 'chrome,arc', '--agents', 'none', '--profile', profile],
+      makeEnv(home, { HERESTT_APPLICATIONS: apps }),
+    );
+    expect(details.code).toBe(0);
+    expect(details.stdout).toContain(join(profile, 'NativeMessagingHosts/com.herestt.host.json'));
+    expect(details.stdout).toContain(join(profile, 'browsers/arc/NativeMessagingHosts/com.herestt.host.json'));
+    expect(details.stdout).toContain(join(profile, 'herestt/host.mjs'));
     expect(preview.stdout).not.toContain('~/.config/herestt');
     expect(preview.stdout).not.toContain('claude mcp add');
     expect(origins(preview.stdout)).toEqual([`chrome-extension://${DEV_ID}/`]);

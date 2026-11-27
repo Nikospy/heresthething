@@ -1,12 +1,11 @@
 import { constants as C, promises as fsp } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { readStatus, validateStatuses } from '../host/status';
+import { readBoardStatus, readStatus, StatusError, STATUS_STATES, writeStatus } from '../host/status';
 import { dirState, ensureIgnored, LEGACY_NOTES_DIR, locateBundle, NOTES_DIR, verifyBundleId } from '../host/storage';
 import {
   BOARD_IMAGE_FILE,
   BUNDLE_ID_PATTERN,
-  canonicalState,
   DRAWING_FILE_PATTERN,
   LIMITS,
   RECEIVED_MARKER_FILE,
@@ -25,7 +24,7 @@ import {
 
 const MD_BYTE_LIMIT = 512 * 1024;
 const LIST_LIMIT = 20;
-export const STATES: readonly NoteState[] = ['done', 'rejected', 'question'];
+export const STATES: readonly NoteState[] = STATUS_STATES;
 
 export class InboxError extends Error {}
 
@@ -82,20 +81,6 @@ async function readRegularFile(path: string, limit: number): Promise<Buffer> {
   }
 }
 
-/** Reads legacy whole-board status directly from `status.json`. */
-async function readBoardStatus(dir: string): Promise<{ stan: string; komentarz: string } | null> {
-  try {
-    const raw = JSON.parse((await readRegularFile(join(dir, 'status.json'), LIMITS.jsonBytes)).toString('utf8')) as {
-      plansza?: { stan?: unknown; komentarz?: unknown };
-    };
-    const b = raw.plansza;
-    const state = canonicalState(b?.stan);
-    return b !== undefined && state !== null && typeof b.komentarz === 'string' ? { stan: state, komentarz: b.komentarz } : null;
-  } catch {
-    return null;
-  }
-}
-
 async function isBoardClosed(dir: string): Promise<boolean> {
   return (await readBoardStatus(dir)) !== null;
 }
@@ -117,7 +102,6 @@ async function writeMarker(target: string, content: string): Promise<void> {
 export class Inbox {
   private readonly seen = new Set<string>();
   private lastWaitRefresh = 0;
-  private writeQueue: Promise<unknown> = Promise.resolve();
 
   constructor(readonly project: string) {}
 
@@ -285,67 +269,14 @@ export class Inbox {
     return content;
   }
 
-  /** Merges a single status update into `status.json`. Writes are serialized and published with an atomic `rename`. */
-  setStatus(entry: { bundle: unknown; number: unknown; state: unknown; comment: unknown; story?: unknown; board?: unknown }): Promise<NoteStatus> {
-    const task = this.writeQueue.then(() => this.writeStatus(entry));
-    this.writeQueue = task.catch(() => undefined);
-    return task;
-  }
-
-  private async writeStatus(entry: {
-    bundle: unknown;
-    number: unknown;
-    state: unknown;
-    comment: unknown;
-    story?: unknown;
-    board?: unknown;
-  }): Promise<NoteStatus> {
-    const id = verifyBundleId(entry.bundle);
-    if (entry.board !== true && !Number.isSafeInteger(entry.number)) throw new InboxError('number must be an integer.');
-    if (typeof entry.state !== 'string' || !STATES.includes(entry.state as NoteState)) {
-      throw new InboxError(`state must be one of: ${STATES.join(', ')}.`);
-    }
-    if (typeof entry.comment !== 'string' || entry.comment.trim() === '') throw new InboxError('comment must not be empty.');
-    if (entry.comment.length > STATUS_LIMITS.commentChars) {
-      throw new InboxError(`comment is limited to ${STATUS_LIMITS.commentChars} characters.`);
-    }
-
-    const current = await readStatus(this.project, id);
-    // Do not overwrite an invalid status file: the agent or user may have edited it manually.
-    if (current.plik === 'niepoprawny') {
-      throw new InboxError('status.json or uwagi.json for this bundle is invalid; fix the file by hand or delete status.json.');
-    }
-
-    const next: NoteStatus = { numer: entry.number as number, stan: entry.state as NoteState, komentarz: entry.comment };
-    const dir = await this.bundleDir(id);
-    const existingBoard = await readBoardStatus(dir);
-    const upsert = (list: NoteStatus[]) => [...list.filter(s => s.numer !== next.numer), next].sort((a, b) => a.numer - b.numer);
-    const forStory = entry.story === true;
-    const forBoard = entry.board === true;
-    const payload = forBoard
-      ? {
-          uwagi: current.statusy,
-          ...(current.historyjka.length > 0 ? { historyjka: current.historyjka } : {}),
-          plansza: { stan: next.stan, komentarz: next.komentarz },
-        }
-      : {
-          uwagi: forStory ? current.statusy : upsert(current.statusy),
-          ...(forStory || current.historyjka.length > 0 ? { historyjka: forStory ? upsert(current.historyjka) : current.historyjka } : {}),
-          ...(existingBoard === null ? {} : { plansza: existingBoard }),
-        };
-
-    const bundle: unknown = JSON.parse((await readRegularFile(join(dir, 'uwagi.json'), LIMITS.jsonBytes)).toString('utf8'));
-    if (forBoard && (bundle as BundleJson).plansza === undefined) throw new InboxError('This bundle has no board.');
-    if (validateStatuses(payload, bundle) === null) throw new InboxError(`number ${next.numer} does not exist in this bundle.`);
-
-    const tmp = join(dir, `.status.${randomBytes(6).toString('hex')}.tmp`);
+  /** Merges a single status update into `status.json` (core in `host/status.ts`, shared with the extension's "Explained" button). */
+  async setStatus(entry: { bundle: unknown; number: unknown; state: unknown; comment: unknown; story?: unknown; board?: unknown }): Promise<NoteStatus> {
     try {
-      await fsp.writeFile(tmp, JSON.stringify(payload, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-      await fsp.rename(tmp, join(dir, 'status.json'));
+      const result = await writeStatus(this.project, entry);
+      if (!result.written) throw new InboxError('status was not written.');
+      return result.entry;
     } catch (err) {
-      await fsp.rm(tmp, { force: true });
-      throw err;
+      throw err instanceof StatusError ? new InboxError(err.message) : err;
     }
-    return next;
   }
 }

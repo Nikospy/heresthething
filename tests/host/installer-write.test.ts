@@ -30,6 +30,7 @@ describe('installer, phase 2: write', () => {
     const res = runInstaller(['--yes', '--browsers', 'chrome', '--agents', 'claude', '--profile', h.profile], h.env({ LANG: 'en_US.UTF-8' }));
     expect(res.code, res.stdout + res.stderr).toBe(0);
     expect(res.stdout).toContain('Connected.');
+    expect(res.stdout).toContain('Paste the following to the agent in the project folder:');
     expect(res.stdout).toContain(AGENT_PROMPT.en);
     expect(res.stdout).not.toContain(AGENT_PROMPT.pl);
     expect(res.stdout).not.toContain('Start your agent in the project folder');
@@ -55,10 +56,12 @@ describe('installer, phase 2: write', () => {
     const log = readFileSync(h.log, 'utf8').trim().split('\n');
     expect(log.filter(line => line.startsWith('codex') && !line.includes('tryb-uwag'))).toEqual([]);
     expect(log.filter(line => line.startsWith('claude mcp add --scope user herestt -- '))).toHaveLength(1);
-    expect(log.filter(line => line.includes('mcp remove tryb-uwag --scope user'))).toHaveLength(1);
+    expect(log.filter(line => line.includes('mcp remove tryb-uwag'))).toEqual([]);
     expect(existsSync(join(h.store, 'claude.herestt'))).toBe(true);
     expect(res.stdout).toContain(`Cofnięcie: npx heresthething@${VERSION} undo`);
     expect(res.stdout).toContain(AGENT_PROMPT.pl);
+    expect(res.stdout).toContain('Wklej poniższe agentowi w folderze projektu:');
+    expect(res.stdout).not.toContain('Zdejmuję ślady starej nazwy tryb-uwag:');
     expect(res.stdout).not.toContain(AGENT_PROMPT.en);
     const journal = readJournal(h.profile);
     expect(journal.stan).toBe('zapis');
@@ -197,6 +200,10 @@ describe('installer, phase 2: write', () => {
     // Legacy MCP server entries in agent stubs.
     writeFileSync(join(h.store, 'claude.tryb-uwag'), 'old');
     writeFileSync(join(h.store, 'codex.tryb-uwag'), 'old');
+    // Detectable traces in the agents' configs (the installer reads them here).
+    writeFileSync(join(h.home, '.claude.json'), JSON.stringify({ mcpServers: { 'tryb-uwag': { command: 'node' } } }));
+    mkdirSync(join(h.home, '.codex'), { recursive: true });
+    writeFileSync(join(h.home, '.codex', 'config.toml'), '[mcp_servers.inny]\ncommand = "node"\n\n[mcp_servers.tryb-uwag]\ncommand = "node"\n');
     mkdirSync(join(h.home, '.config/tryb-uwag'), { recursive: true });
     writeFileSync(join(h.home, '.config/tryb-uwag/mapowania.json'), '{"wersja":1,"mapowania":{"a":"/b"}}\n');
     writeFileSync(join(h.home, '.config/tryb-uwag/host.log'), 'log');
@@ -204,6 +211,7 @@ describe('installer, phase 2: write', () => {
 
     const res = runInstaller(['--yes', '--browsers', 'chrome', '--agents', 'none'], h.env());
     expect(res.code, res.stdout + res.stderr).toBe(0);
+    expect(res.stdout).toContain('Zdejmuję ślady starej nazwy tryb-uwag:');
     for (const dir of browserDirs) expect(existsSync(join(appSupport, dir, 'NativeMessagingHosts/pl.tryb_uwag.host.json'))).toBe(false);
     expect(existsSync(join(h.store, 'claude.tryb-uwag'))).toBe(false);
     expect(existsSync(join(h.store, 'codex.tryb-uwag'))).toBe(false);
