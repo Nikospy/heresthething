@@ -106,7 +106,7 @@ describe('host process', () => {
   it('ping: replies with envelope, matching idZadania, and build hash', async () => {
     const request = req('ping');
     expect(await send([request])).toEqual([
-      { ok: true, typ: 'ping', wersjaHosta: '0.2.0', hash: 'test-hash', hc: false, wersja: 2, idZadania: request.idZadania, zakres: { od: 2, do: 2 } },
+      { ok: true, typ: 'ping', wersjaHosta: '0.2.1', hash: 'test-hash', hc: false, wersja: 2, idZadania: request.idZadania, zakres: { od: 2, do: 2 } },
     ]);
   });
 
@@ -132,7 +132,7 @@ describe('host process', () => {
   it('ping with envelope 2 and range 2-3: replies with envelope 2 and host range 2-2', async () => {
     const request = { ...req('ping'), zakres: { od: 2, do: 3 } };
     expect(await send([request])).toEqual([
-      { ok: true, typ: 'ping', wersjaHosta: '0.2.0', hash: 'test-hash', hc: false, wersja: 2, idZadania: request.idZadania, zakres: { od: 2, do: 2 } },
+      { ok: true, typ: 'ping', wersjaHosta: '0.2.1', hash: 'test-hash', hc: false, wersja: 2, idZadania: request.idZadania, zakres: { od: 2, do: 2 } },
     ]);
   });
 

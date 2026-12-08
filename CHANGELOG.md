@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Version alignment with Here's the Thing extension 0.2.1 (MCP snippet for Cursor/Windsurf/Claude Desktop, clearer messages and conversion UX updates).
+
 ## 0.2.0
 
 - The local network server for the tablet is gone. The tablet now connects directly from the browser.

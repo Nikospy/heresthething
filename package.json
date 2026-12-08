@@ -1,6 +1,6 @@
 {
   "name": "heresthething",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Connects the Here's the Thing Chrome extension to Claude Code and Codex on macOS: native messaging host, MCP server and installer.",
   "keywords": [
     "mcp",

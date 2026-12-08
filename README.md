@@ -19,7 +19,7 @@ macOS, Node.js 22 or newer, `git`. Chrome is supported; Arc, Brave, Edge and Viv
 Use the exact command shown in the extension ("Connect to agent"), for example:
 
 ```sh
-npx heresthething@0.2.0
+npx heresthething@0.2.1
 ```
 
 The installer checks your system, asks which browsers and agents to connect, and shows every change before it writes anything. Nothing is saved until you confirm.
@@ -27,10 +27,10 @@ The installer checks your system, asks which browsers and agents to connect, and
 Without questions:
 
 ```sh
-npx heresthething@0.2.0 --yes --browsers chrome --agents claude,codex
+npx heresthething@0.2.1 --yes --browsers chrome --agents claude,codex
 ```
 
-Preview only, no changes: `npx heresthething@0.2.0 --dry-run`.
+Preview only, no changes: `npx heresthething@0.2.1 --dry-run`.
 
 ## What it changes on your Mac
 
@@ -46,13 +46,13 @@ Network: `npx` downloads the package from the npm registry once, so npm sees you
 ## Check and remove
 
 ```sh
-npx heresthething@0.2.0 doctor
+npx heresthething@0.2.1 doctor
 ```
 
 A read-only report: Node and tools, connection files, a test start of the local program the way Chrome starts it, browsers and agents. Your home folder is shortened to `~`. Exit code 1 means at least one error.
 
 ```sh
-npx heresthething@0.2.0 undo
+npx heresthething@0.2.1 undo
 ```
 
 Removes the local program and only the entries it added. Note mappings and the install journal stay; `undo --all` removes them too. Notes in your projects stay.
@@ -62,7 +62,7 @@ Removes the local program and only the entries it added. Note mappings and the i
 Every version is built and published from this repository by GitHub Actions, with an npm provenance attestation. On npmjs.com the package page has a Provenance section that links the exact commit and workflow run. From the command line:
 
 ```sh
-npm view heresthething@0.2.0 dist.attestations
+npm view heresthething@0.2.1 dist.attestations
 ```
 
 In a project that depends on the package, `npm audit signatures` verifies the registry signature and the attestation.

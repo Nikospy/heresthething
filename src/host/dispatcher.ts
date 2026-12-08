@@ -17,7 +17,7 @@ import type { Config } from './config';
 import { chooseFolder, mapOrigin, projectForOrigin, projectForStatus, resolveOrigin } from './project';
 import { existingBundlePath, saveBundle, verifyBundle, verifyBundleId } from './storage';
 
-export const HOST_VERSION = '0.2.0';
+export const HOST_VERSION = '0.2.1';
 /** Build input hash injected by `scripts/build-local.mjs` — ping returns it so the extension can compare builds. */
 declare const BUILD_HASH: string;
 
