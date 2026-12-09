@@ -1,5 +1,7 @@
 # heresthething
 
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/nikospy/heresthething)
+
 The local part of [Here's the Thing](https://herestt.mewitzlab.com), a Chrome extension for leaving notes on a live web page. This package connects the extension to Claude Code and Codex on macOS, so your agent can read the notes and mark each one as done.
 
 It contains three programs:
